@@ -1,0 +1,892 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Escala de Trabalho - Banco do Brasil</title>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+    <style>
+        :root {
+            --bb-blue: #0033A0;
+            --bb-yellow: #FFEC00;
+            --bb-light-blue: #e6f0ff;
+            --bb-dark-blue: #002266;
+            --text-color: #333;
+            --text-on-blue: #FFFFFF;
+            --text-on-yellow: #0033A0;
+            --border-color: #d8dce6;
+            --danger-color: #cc2936;
+            --bg-color: #f0f4f8;
+            --card-bg-color: #fff;
+        }
+
+        body.dark-mode {
+            --bg-color: #1a1a1a;
+            --card-bg-color: #2c2c2c;
+            --text-color: #f0f0f0;
+            --border-color: #444;
+            --bb-light-blue: #2a3b6a;
+        }
+
+        *{margin:0;padding:0;box-sizing:border-box;font-family:Arial, sans-serif}
+        body{
+            background:var(--bg-color);
+            color: var(--text-color);
+            overflow-x:hidden;
+            transition: background-color 0.3s, color 0.3s;
+        }
+        
+        header{background:var(--bb-blue);color:var(--bb-yellow);padding:20px;text-align:center;font-size:28px;font-weight:bold;letter-spacing:2px;box-shadow:0 3px 6px rgba(0,0,0,0.2); position:relative}
+        .header-actions{
+            position:absolute; right:20px; top:50%; transform:translateY(-50%);
+            display:flex; gap:15px; align-items: center;
+        }
+        .btn-header{background:var(--bb-yellow);color:var(--bb-blue);border:none;border-radius:8px;padding:8px 10px;font-weight:bold;cursor:pointer;display:none}
+        .btn-header.show{display:inline-block}
+        #darkModeToggle { font-size: 24px; cursor: pointer; background: none; border: none; color: var(--bb-yellow); }
+
+        .container{display:flex;gap:20px;padding:20px;align-items:flex-start; flex-wrap: wrap;}
+        .sidebar{width:100%; max-width:380px; background:var(--card-bg-color);padding:15px;border-radius:10px;box-shadow:0 3px 8px rgba(0,0,0,0.1);max-height:85vh;overflow-y:auto}
+        @media (max-width: 768px) {
+            .container { flex-direction: column; }
+            .sidebar { max-width: 100%; max-height: 50vh; }
+        }
+        .sidebar h2{text-align:center;color:var(--bb-blue);margin-bottom:15px}
+        .operator{background:var(--bb-light-blue);padding:10px;margin-bottom:12px;border-radius:10px;transition:.25s; cursor: grab;}
+        .operator:hover{transform:translateY(-1px);box-shadow:0 2px 6px rgba(0,0,0,.12)}
+        .operator strong{color:var(--bb-blue); cursor:pointer; text-decoration:underline}
+        .op-metrics{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 8px}
+        .badge{font-size:11px;border-radius:999px;padding:2px 8px;border:1px solid #cfe0ff;background:#eef4ff;color:var(--bb-blue)}
+        .progress{width:100%;height:6px;background:#dfe9ff;border-radius:999px;overflow:hidden; margin-top: 8px;}
+        .progress > span{display:block;height:100%;background:var(--bb-blue)}
+        
+        .operator table{width:100%;margin-top:8px;border-collapse:collapse}
+        .operator th, .operator td{
+            border:1px solid var(--border-color);
+            padding:6px;
+            text-align:center;
+            font-size: 12px;
+        }
+        .operator th{
+            background:var(--bb-blue);
+            color:var(--text-on-blue);
+            font-weight:bold;
+        }
+        .operator input{width:100%; text-align:center;border-radius:6px;border:1px solid var(--border-color);padding:4px 2px; background: var(--card-bg-color); color: var(--text-color);}
+        .btn-add{background:var(--bb-yellow);color:var(--text-on-yellow);font-weight:bold;padding:10px;width:100%;border:none;border-radius:10px;cursor:pointer;margin-top:10px;transition:.2s}
+        .btn-add:hover{filter:brightness(1.05)}
+
+        .calendar-container{flex:1;background:var(--card-bg-color);padding:20px;border-radius:12px;box-shadow:0 3px 8px rgba(0,0,0,0.1); min-width: 300px;}
+        .calendar-header{display:flex;justify-content:space-between;align-items:center;gap:10px}
+        .calendar-header h2{color:var(--bb-blue)}
+        .calendar-header button{background:var(--bb-blue);color:var(--bb-yellow);border:none;padding:8px 12px;border-radius:8px;cursor:pointer;transition:.2s}
+        .calendar-header button:hover{background:var(--bb-dark-blue);transform:translateY(-1px)}
+        .weekdays{display:grid;grid-template-columns:repeat(7,1fr);gap:10px;margin-top:15px}
+        .weekdays div{background:var(--bb-blue);color:var(--bb-yellow);text-align:center;padding:10px;border-radius:10px;font-weight:bold}
+        .calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:10px;margin-top:10px}
+        .day{padding:10px;border-radius:10px;min-height:100px;cursor:pointer;position:relative;transition:.2s;border:1px solid var(--border-color)}
+        
+        .day.weekday{background:var(--bb-yellow);color:var(--text-on-yellow)}
+        .day.weekend{background:var(--bb-blue);color:var(--text-on-blue)}
+        .day.drag-over { border: 2px dashed var(--bb-dark-blue); }
+        .day.highlight-op { box-shadow: 0 0 0 3px var(--bb-dark-blue) inset; }
+        .day.on-leave { background-image: repeating-linear-gradient(45deg, transparent, transparent 10px, rgba(0,0,0,0.1) 10px, rgba(0,0,0,0.1) 20px); cursor: not-allowed; }
+        
+        .day:hover{outline:2px solid var(--bb-dark-blue);outline-offset:2px}
+        .date-badge{font-weight:bold; display: flex; justify-content: space-between; align-items: center;}
+        .leave-icon { font-size: 14px; }
+        .warning-icon { color: var(--danger-color); font-weight: bold; }
+        .names{margin-top:8px;display:flex;flex-wrap:wrap;gap:4px}
+        
+        .name-chip{ padding: 3px 8px; border-radius: 99px; font-size: 12px; }
+        .weekday .name-chip{background:rgba(0, 51, 160, 0.15);color:var(--bb-blue); border: 1px solid rgba(0, 51, 160, 0.2);}
+        .weekend .name-chip{background:rgba(255, 236, 0, 0.8);color:var(--text-on-yellow);}
+        .pill .x { cursor: pointer; font-weight: bold; margin-left: 5px; }
+
+        .export-buttons{display:flex;gap:10px;margin-top:15px;flex-wrap:wrap}
+        .export-buttons button{flex:1;padding:10px;background:var(--bb-blue);color:var(--bb-yellow);border:none;border-radius:10px;cursor:pointer;font-weight:bold;transition:.2s}
+        .export-buttons button:hover{background:var(--bb-dark-blue)}
+        .charts{margin-top:20px;display:flex;gap:20px;flex-wrap:wrap}
+        .chart-box{background:var(--card-bg-color);flex:1;min-width:260px;padding:15px;border-radius:12px;box-shadow:0 3px 8px rgba(0,0,0,0.1)}
+        .notification{position:fixed;top:20px;right:20px;padding:10px 15px;background:var(--bb-yellow);color:var(--text-on-yellow);border-radius:8px;box-shadow:0 3px 8px rgba(0,0,0,0.2);display:none;z-index:100}
+        footer{background:var(--bb-blue);color:var(--bb-yellow);text-align:center;padding:12px;font-size:14px;margin-top:20px;border-top:3px solid var(--bb-yellow)}
+
+        .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:99}
+        .modal.show{display:flex}
+        .modal-card{background:var(--card-bg-color);width:min(640px,92vw);border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.35);overflow:hidden}
+        .modal-head{background:var(--bb-blue);color:var(--bb-yellow);padding:14px 16px;display:flex;justify-content:space-between;align-items:center}
+        .modal-body{padding:16px;display:flex;flex-direction:column;gap:12px;max-height:70vh;overflow-y:auto;}
+        .modal-footer{padding:12px 16px;display:flex;gap:10px;justify-content:flex-end;border-top:1px solid var(--border-color)}
+        .input{width:100%;padding:10px;border-radius:10px;border:1px solid var(--border-color); background: var(--bg-color); color: var(--text-color);}
+        .btn{padding:10px 14px;border-radius:10px;border:none;cursor:pointer;font-weight:bold}
+        .btn.primary{background:var(--bb-blue);color:var(--text-on-blue)}
+        .btn.secondary{background:var(--bb-yellow);color:var(--text-on-yellow)}
+        .btn.ghost{background:#f5f7fb;color:var(--bb-blue)}
+        body.dark-mode .btn.ghost { background: #333; color: #fff; }
+        .btn.danger{background:var(--danger-color);color:#fff}
+        .btn:hover{filter:brightness(1.05)}
+    </style>
+</head>
+<body>
+
+<header>
+    <div style="position:absolute; left:20px; top:50%; transform:translateY(-50%);">
+        <button id="btnBackMain" class="btn-header" onclick="switchToMainView()">← Voltar ao Geral</button>
+    </div>
+    <span id="headerTitle">Escala de Trabalho - Banco do Brasil</span>
+    <div class="header-actions">
+        <button id="darkModeToggle">🌙</button>
+    </div>
+</header>
+
+<div class="container">
+    <aside class="sidebar">
+        <h2>Operadores</h2>
+        <div id="operatorList"></div>
+        <button class="btn-add" onclick="openAddOperatorModal()">+ Adicionar Operador</button>
+    </aside>
+
+    <main class="calendar-container">
+        <div class="calendar-header">
+            <button onclick="prevMonth()">&lt; Anterior</button>
+            <h2 id="monthYear"></h2>
+            <button onclick="nextMonth()">Próximo &gt;</button>
+        </div>
+
+        <div class="weekdays">
+            <div>DOM</div><div>SEG</div><div>TER</div><div>QUA</div><div>QUI</div><div>SEX</div><div>SÁB</div>
+        </div>
+
+        <div class="calendar" id="calendar"></div>
+
+        <div class="export-buttons">
+            <button onclick="openSwapDayModal()">🔄 Trocar Escalas</button>
+            <button onclick="openFiltersModal()">🔍 Filtros</button>
+            <button onclick="openLeaveModal()">🚫 Bloquear Datas</button>
+            <button onclick="exportPDF()">Exportar PDF</button>
+            <button onclick="exportExcel()">Exportar Excel</button>
+            <button onclick="openMonthReportModal()">Ver Relatório do Mês</button>
+            <button onclick="openAutoSchedule()">⚡ Escala Automática</button>
+            <button onclick="openHistoryModal()">📅 Histórico</button>
+            <button onclick="openActionsModal()">📜 Histórico de Ações</button>
+        </div>
+
+        <div class="charts">
+            <div class="chart-box"><canvas id="barChart"></canvas></div>
+            <div class="chart-box"><canvas id="pieChart"></canvas></div>
+        </div>
+    </main>
+</div>
+
+<div class="notification" id="notif"></div>
+<footer>Ferramenta de uso exclusivo BBTS / Tecnologia & Serviço JOABSON BARBOSA – All rights reserved</footer>
+
+<!-- Modais da Aplicação -->
+<div class="modal" id="crudModal"><div class="modal-card"><div class="modal-head"><strong id="modalTitle">Gerenciar escala</strong><button class="btn danger" onclick="toggleModal('crudModal', false)">X</button></div><div class="modal-body"><div><label><strong>Data selecionada:</strong></label><div id="modalDate" style="margin-top:6px;color:var(--bb-blue)"></div></div><div><label><strong>Escalados:</strong></label><div id="modalPills" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px"></div></div><div><label for="modalAdd"><strong>Adicionar operador</strong></label><input list="opDatalist" id="modalAdd" class="input" placeholder="Digite o nome e pressione Enter" onkeydown="handleAddKey(event)" /><datalist id="opDatalist"></datalist></div><div><label for="modalBulk"><strong>Edição Rápida (nomes separados por vírgula)</strong></label><input id="modalBulk" class="input" placeholder="Ex: Ana, Bruno, Carlos" /></div></div><div class="modal-footer"><button class="btn ghost" onclick="clearDay()">Limpar Dia</button><button class="btn secondary" onclick="applyBulk()">Aplicar Edição Rápida</button><button class="btn primary" onclick="saveModal()">Salvar e Fechar</button></div></div></div>
+<div class="modal" id="swapDayModal"><div class="modal-card"><div class="modal-head"><strong>🔄 Trocar Escalas de Dias</strong><button class="btn danger" onclick="toggleModal('swapDayModal', false)">X</button></div><div class="modal-body"><div style="display:grid;grid-template-columns:1fr 1fr;gap:20px"><div style="background:#f9fafb;padding:15px;border-radius:10px;border:1px solid #f2f4f8"><label><strong>Operador 1</strong></label><select id="swapDayOp1" class="input" onchange="updateSwapDayDates(this.value, 'swapDayDate1')"></select><label style="margin-top:10px;display:block"><strong>Dia de trabalho</strong></label><select id="swapDayDate1" class="input"></select></div><div style="background:#f9fafb;padding:15px;border-radius:10px;border:1px solid #f2f4f8"><label><strong>Operador 2</strong></label><select id="swapDayOp2" class="input" onchange="updateSwapDayDates(this.value, 'swapDayDate2')"></select><label style="margin-top:10px;display:block"><strong>Dia de trabalho</strong></label><select id="swapDayDate2" class="input"></select></div></div></div><div class="modal-footer"><button class="btn primary" onclick="handleDaySwap()">Confirmar Troca</button></div></div></div>
+<div class="modal" id="filtersModal"><div class="modal-card"><div class="modal-head"><strong>🔍 Filtros de Visualização</strong><button class="btn danger" onclick="toggleModal('filtersModal', false)">X</button></div><div class="modal-body"><label>Destacar dias do operador:</label><input list="opDatalist" id="filterOperator" class="input" placeholder="Digite um nome para destacar"/><label style="margin-top:10px;">Mostrar apenas:</label><select id="filterScope" class="input"><option value="all">Todos os dias</option><option value="weekdays">Dias de semana</option><option value="weekends">Fins de semana</option></select></div><div class="modal-footer"><button class="btn ghost" onclick="clearFilters()">Limpar Filtros</button><button class="btn primary" onclick="applyFilters()">Aplicar</button></div></div></div>
+<div class="modal" id="leaveModal"><div class="modal-card"><div class="modal-head"><strong>🚫 Bloquear Datas (Férias/Folga)</strong><button class="btn danger" onclick="toggleModal('leaveModal', false)">X</button></div><div class="modal-body"><label>Operador:</label><input list="opDatalist" id="leaveOperator" class="input"/><label>Tipo:</label><select id="leaveType" class="input"><option value="Férias">✈️ Férias</option><option value="Folga">🏠 Folga Programada</option></select><div style="display:flex; gap:10px;"><div style="flex:1;"><label>Data de Início:</label><input type="date" id="leaveStart" class="input"/></div><div style="flex:1;"><label>Data de Fim:</label><input type="date" id="leaveEnd" class="input"/></div></div><hr/><div id="leaveList" style="max-height: 150px; overflow-y: auto;"></div></div><div class="modal-footer"><button class="btn primary" onclick="addLeavePeriod()">Adicionar Bloqueio</button></div></div></div>
+<div class="modal" id="actionsModal"><div class="modal-card"><div class="modal-head"><strong>📜 Histórico de Ações</strong><button class="btn danger" onclick="toggleModal('actionsModal', false)">X</button></div><div class="modal-body" id="actionsLogBody"></div><div class="modal-footer"><button class="btn ghost" onclick="clearActionsLogWithConfirmation()">Limpar Histórico</button><button class="btn primary" onclick="toggleModal('actionsModal', false)">Fechar</button></div></div></div>
+<div class="modal" id="historyModal"><div class="modal-card"><div class="modal-head"><strong>📅 Histórico de Escalas Salvas</strong><button class="btn danger" onclick="toggleModal('historyModal', false)">X</button></div><div class="modal-body"><div style="display:flex; gap:10px;"><select id="historySelect" class="input" onchange="loadHistoryPreview(this.value)"></select></div><div class="muted">Escolha um período para visualizar/exportar os dados salvos.</div><div id="historyPreview" style="margin-top:10px; max-height:240px;overflow:auto;border:1px solid #eee;border-radius:10px;padding:10px"></div></div><div class="modal-footer"><button class="btn ghost" onclick="saveSnapshot()">Salvar escala atual</button><button class="btn secondary" onclick="exportHistoryExcel()">Exportar Excel</button><button class="btn primary" onclick="toggleModal('historyModal', false)">Fechar</button></div></div></div>
+<div class="modal" id="autoModal"><div class="modal-card"><div class="modal-head"><strong>⚡ Escala Automática</strong><button class="btn danger" onclick="toggleModal('autoModal', false)">X</button></div><div class="modal-body"><div style="display:flex; flex-direction:column; gap: 12px;"><select id="autoWeekend" class="input"><option value="all">Incluir fins de semana</option><option value="weekdays">Apenas dias úteis (seg-sex)</option></select><input id="autoOps" class="input" placeholder="Nomes para incluir (vazio = todos)" /><div id="autoPreview" style="max-height:280px;overflow:auto;border:1px solid #eee;border-radius:10px;padding:10px; background: #f9fafb;"></div><div class="muted">Gera uma escala simples por rodízio.</div></div></div><div class="modal-footer"><button class="btn ghost" onclick="buildAutoPreview()">Gerar Prévia</button><button class="btn secondary" onclick="applyAutoScheduleWithConfirmation()">Aplicar ao calendário</button><button class="btn primary" onclick="toggleModal('autoModal', false)">Fechar</button></div></div></div>
+<div class="modal" id="opEditModal"><div class="modal-card"><div class="modal-head"><strong id="opEditTitle"></strong><button class="btn danger" onclick="toggleModal('opEditModal', false)">X</button></div><div class="modal-body"><div><label><strong>Nome do Operador</strong></label><input id="opEditName" class="input" placeholder="Digite o nome" /></div></div><div class="modal-footer"><button class="btn ghost" onclick="toggleModal('opEditModal', false)">Cancelar</button><button class="btn primary" onclick="saveOperator()">Salvar</button></div></div></div>
+<div class="modal" id="monthReportModal"><div class="modal-card"><div class="modal-head"><strong>Relatório do Mês</strong><button class="btn danger" onclick="toggleModal('monthReportModal', false)">X</button></div><div class="modal-body" id="monthReportBody"></div><div class="modal-footer"><button class="btn primary" onclick="toggleModal('monthReportModal', false)">Fechar</button></div></div></div>
+<div class="modal" id="confirmModal"><div class="modal-card" style="width: min(400px, 90vw);"><div class="modal-head"><strong id="confirmTitle">Confirmação</strong></div><div class="modal-body"><p id="confirmText"></p></div><div class="modal-footer"><button class="btn ghost" id="confirmCancel">Cancelar</button><button class="btn danger" id="confirmOk">Confirmar</button></div></div></div>
+
+<script>
+    /* ======================== DADOS E ESTADO ======================== */
+    let operators = [];
+    let viewMode = 'main';
+    let currentOperator = null;
+    let currentMonth = new Date().getMonth();
+    let currentYear = new Date().getFullYear();
+
+    const STORAGE_MAIN = 'calendarData_main_v7';
+    const STORAGE_OP_PREFIX = 'calendarData_op_v7_';
+    const STORAGE_OPERATORS = 'operators_v7';
+    const STORAGE_ACTIONS = 'scheduleActionsLog_v7';
+    const STORAGE_HISTORY = 'scheduleHistory_v7';
+    const STORAGE_LEAVE = 'scheduleLeave_v7';
+    const STORAGE_THEME = 'scheduleTheme_v7';
+
+    let calendarData = JSON.parse(localStorage.getItem(STORAGE_MAIN) || '{}');
+    let actionsLog = JSON.parse(localStorage.getItem(STORAGE_ACTIONS) || '[]');
+    let scheduleHistory = JSON.parse(localStorage.getItem(STORAGE_HISTORY) || '{}');
+    let leaveData = JSON.parse(localStorage.getItem(STORAGE_LEAVE) || '{}');
+
+    let autoSchedulePreview = {};
+    let currentFilters = { operator: '', scope: 'all' };
+    let consecutiveDayWarnings = {};
+
+    /* ======================== UTILIDADES DE ARMAZENAMENTO ======================== */
+    function loadCalendarStore() {
+        const key = viewMode === 'main' ? STORAGE_MAIN : STORAGE_OP_PREFIX + currentOperator;
+        return JSON.parse(localStorage.getItem(key) || '{}');
+    }
+    
+    function saveCalendarStore() {
+        localStorage.setItem(STORAGE_MAIN, JSON.stringify(calendarData));
+        syncAllOperatorCalendars();
+    }
+    function saveOperators() { localStorage.setItem(STORAGE_OPERATORS, JSON.stringify(operators)); }
+    function saveLeaveData() { localStorage.setItem(STORAGE_LEAVE, JSON.stringify(leaveData)); }
+    function logAction(description) {
+        actionsLog.unshift({ timestamp: new Date().toISOString(), description });
+        localStorage.setItem(STORAGE_ACTIONS, JSON.stringify(actionsLog));
+    }
+
+    /* ======================== LÓGICA DE VISUALIZAÇÃO (VIEW) ======================== */
+    function switchToOperatorView(operatorName) {
+        viewMode = 'operator';
+        currentOperator = operatorName;
+        document.getElementById('headerTitle').textContent = `Escala de ${operatorName}`;
+        document.getElementById('btnBackMain').classList.add('show');
+        calendarData = loadCalendarStore();
+        runAllChecksAndRenders();
+    }
+
+    function switchToMainView() {
+        viewMode = 'main';
+        currentOperator = null;
+        document.getElementById('headerTitle').textContent = 'Escala de Trabalho - Banco do Brasil';
+        document.getElementById('btnBackMain').classList.remove('show');
+        calendarData = loadCalendarStore();
+        runAllChecksAndRenders();
+    }
+
+    /* ======================== UI OPERADORES (Tabela detalhada restaurada) ======================== */
+    function renderOperators() {
+        const container = document.getElementById('operatorList');
+        container.innerHTML = '';
+        operators.forEach((op, idx) => {
+            const div = document.createElement('div');
+            div.className = 'operator';
+            div.setAttribute('draggable', true);
+            div.dataset.operatorName = op.name;
+            const workedPct = Math.min(100, Math.round((op.worked / 22) * 100)); // Meta de 22 dias
+            div.innerHTML = `
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <strong class="editable-name" onclick="openEditOperatorModal(${idx})">${op.name}</strong>
+                    <div>
+                        <button onclick="switchToOperatorView('${op.name}')" style="background:var(--bb-blue);color:white;border:none;border-radius:8px;padding:4px 8px;font-size:12px;cursor:pointer;margin-right:4px;">Ver Escala</button>
+                        <button onclick="deleteOperatorWithConfirmation('${op.name}')" style="background:none; border:none; color:var(--danger-color); cursor:pointer; font-size:16px;">&times;</button>
+                    </div>
+                </div>
+                <div class="op-metrics">
+                    <span class="badge">Trab: ${op.worked}</span>
+                    <span class="badge">Sáb: ${op.sabados}</span>
+                    <span class="badge">Dom: ${op.domingos}</span>
+                </div>
+                <div class="progress"><span style="width:${workedPct}%"></span></div>
+                <table>
+                    <thead><tr><th>Horário</th><th>Faltas</th><th>Atestados</th><th>Folgas</th></tr></thead>
+                    <tbody><tr>
+                        <td><input type="text" value="${op.horario || ''}" onchange="updateOp(${idx}, 'horario', this.value)"></td>
+                        <td><input type="number" min="0" value="${op.faltas || 0}" onchange="updateOp(${idx}, 'faltas', this.value)"></td>
+                        <td><input type="number" min="0" value="${op.atestados || 0}" onchange="updateOp(${idx}, 'atestados', this.value)"></td>
+                        <td><input type="number" min="0" value="${op.folgas || 0}" onchange="updateOp(${idx}, 'folgas', this.value)"></td>
+                    </tr></tbody>
+                </table>`;
+            
+            div.addEventListener('dragstart', handleDragStart);
+            div.addEventListener('mouseover', () => highlightOperatorDays(op.name, true));
+            div.addEventListener('mouseout', () => highlightOperatorDays(op.name, false));
+            
+            container.appendChild(div);
+        });
+        updateDatalist();
+    }
+    
+    function updateOp(idx, key, value) {
+        const isNumber = ['faltas', 'atestados', 'folgas'].includes(key);
+        operators[idx][key] = isNumber ? (parseInt(value, 10) || 0) : value;
+        if(key === 'horario') logAction(`Horário de '${operators[idx].name}' atualizado para ${value}.`);
+        saveOperators();
+        renderOperators();
+        showNotification('Dado atualizado!');
+    }
+
+    function openAddOperatorModal() {
+        document.getElementById('opEditTitle').textContent = 'Adicionar Operador';
+        document.getElementById('opEditName').value = '';
+        toggleModal('opEditModal', true, { isAdding: true });
+    }
+
+    function openEditOperatorModal(idx) {
+        document.getElementById('opEditTitle').textContent = 'Editar Nome do Operador';
+        document.getElementById('opEditName').value = operators[idx].name;
+        toggleModal('opEditModal', true, { editIndex: idx });
+    }
+
+    function saveOperator() {
+        const modal = document.getElementById('opEditModal');
+        const newName = document.getElementById('opEditName').value.trim();
+        if (!newName) return showNotification('O nome não pode ser vazio.');
+
+        const { isAdding, editIndex } = modal.dataset;
+        const isNameTaken = operators.some((op, idx) => op.name.toLowerCase() === newName.toLowerCase() && idx !== parseInt(editIndex));
+        if (isNameTaken) return showNotification('Este nome já está em uso.');
+
+        if (isAdding === 'true') {
+            operators.push({ name: newName, horario: '', faltas: 0, atestados: 0, folgas: 0 });
+            logAction(`Novo operador adicionado: '${newName}'.`);
+        } else {
+            const oldName = operators[editIndex].name;
+            operators[editIndex].name = newName;
+            updateNameInAllData(oldName, newName);
+            logAction(`Nome do operador '${oldName}' alterado para '${newName}'.`);
+        }
+        
+        saveOperators();
+        runAllChecksAndRenders();
+        toggleModal('opEditModal', false);
+        showNotification('Operador salvo com sucesso!');
+    }
+    
+    /* ======================== LÓGICA DO CALENDÁRIO ======================== */
+    function renderCalendar() {
+        const calendarEl = document.getElementById('calendar');
+        calendarEl.innerHTML = '';
+        document.getElementById('monthYear').innerText = new Date(currentYear, currentMonth).toLocaleString('pt-BR', { month: 'long', year: 'numeric' });
+
+        const firstDay = new Date(currentYear, currentMonth, 1).getDay();
+        const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+
+        for (let i = 0; i < firstDay; i++) calendarEl.innerHTML += `<div></div>`;
+
+        for (let i = 1; i <= daysInMonth; i++) {
+            const date = new Date(currentYear, currentMonth, i);
+            const dateStr = date.toISOString().split('T')[0];
+            const dayOfWeek = date.getDay();
+            const isWeekend = [0, 6].includes(dayOfWeek);
+            
+            const day = document.createElement('div');
+            day.className = `day ${isWeekend ? 'weekend' : 'weekday'}`;
+            day.dataset.date = dateStr;
+            
+            if (currentFilters.scope === 'weekdays' && isWeekend) day.style.display = 'none';
+            if (currentFilters.scope === 'weekends' && !isWeekend) day.style.display = 'none';
+
+            const namesOnDate = calendarData[dateStr] || [];
+            const leaveInfo = getLeaveInfoForDate(dateStr);
+
+            let namesHTML = `<div class="names">`;
+            namesOnDate.forEach(name => {
+                const operatorInFilter = currentFilters.operator && currentFilters.operator === name;
+                const style = currentFilters.operator && !operatorInFilter ? 'opacity: 0.3;' : '';
+                namesHTML += `<div class="name-chip" style="${style}">${name}</div>`;
+            });
+            namesHTML += `</div>`;
+
+            const leaveIcon = leaveInfo ? `<span class="leave-icon">${leaveInfo.type === 'Férias' ? '✈️' : '🏠'}</span>` : '';
+            const warningIcon = consecutiveDayWarnings[dateStr] ? `<span class="warning-icon" title="Alerta de dias consecutivos para: ${consecutiveDayWarnings[dateStr].join(', ')}">⚠️</span>` : '';
+            
+            day.innerHTML = `<span class="date-badge"><span>${i} ${warningIcon}</span> ${leaveIcon}</span>${namesHTML}`;
+            
+            if (leaveInfo) {
+                day.classList.add('on-leave');
+                day.title = `${leaveInfo.type} - ${leaveInfo.operators.join(', ')}`;
+            } else {
+                day.onclick = () => openModal(dateStr);
+                day.addEventListener('dragover', handleDragOver);
+                day.addEventListener('dragleave', handleDragLeave);
+                day.addEventListener('drop', handleDrop);
+            }
+            calendarEl.appendChild(day);
+        }
+    }
+    
+    /* ======================== LÓGICA DOS MODAIS (CRUD Restaurado) ======================== */
+    let currentEditingDate = null;
+    
+    function openModal(dateStr) {
+        if (viewMode === 'operator') return showNotification('Edição desabilitada na visão individual.');
+        currentEditingDate = dateStr;
+        const namesOnDate = calendarData[dateStr] || [];
+        renderPills(namesOnDate);
+        document.getElementById('modalBulk').value = namesOnDate.join(', ');
+        document.getElementById('modalDate').innerText = new Date(dateStr + 'T00:00:00').toLocaleDateString('pt-BR');
+        toggleModal('crudModal', true);
+    }
+    
+    function renderPills(names) {
+        const container = document.getElementById('modalPills');
+        container.innerHTML = (names || []).map(name => 
+            `<span class="name-chip pill">${name}<span class="x" onclick="removePill(this)">&times;</span></span>`
+        ).join('');
+    }
+
+    function removePill(element) {
+        element.parentElement.remove();
+    }
+
+    function handleAddKey(event) {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            const input = document.getElementById('modalAdd');
+            const name = input.value.trim();
+            if (!name) return;
+
+            const currentNames = Array.from(document.getElementById('modalPills').children).map(p => p.textContent.slice(0, -1));
+            if (currentNames.includes(name)) {
+                showNotification(`${name} já está na lista.`);
+                return;
+            }
+            
+            const leaveInfo = getLeaveInfoForDate(currentEditingDate);
+            if (leaveInfo && leaveInfo.operators.includes(name)) {
+                return showNotification(`${name} está de ${leaveInfo.type.toLowerCase()} e não pode ser escalado.`);
+            }
+
+            renderPills([...currentNames, name]);
+            input.value = '';
+        }
+    }
+
+    function applyBulk() {
+        const names = document.getElementById('modalBulk').value.split(',').map(n => n.trim()).filter(Boolean);
+        renderPills(names);
+    }
+
+    function saveModal() {
+        const names = Array.from(document.getElementById('modalPills').children).map(p => p.textContent.slice(0, -1));
+        calendarData[currentEditingDate] = names;
+        saveCalendarStore();
+        runAllChecksAndRenders();
+        toggleModal('crudModal', false);
+        showNotification('Alterações salvas!');
+    }
+
+    /* ======================== NOVAS FUNCIONALIDADES ======================== */
+    
+    function handleDragStart(e) { e.dataTransfer.setData('text/plain', e.target.dataset.operatorName); }
+    function handleDragOver(e) { e.preventDefault(); e.currentTarget.classList.add('drag-over'); }
+    function handleDragLeave(e) { e.currentTarget.classList.remove('drag-over'); }
+    function handleDrop(e) {
+        e.preventDefault();
+        e.currentTarget.classList.remove('drag-over');
+        const name = e.dataTransfer.getData('text/plain');
+        const dateStr = e.currentTarget.dataset.date;
+        
+        const currentNames = calendarData[dateStr] || [];
+        if (currentNames.includes(name)) return;
+
+        const leaveInfo = getLeaveInfoForDate(dateStr);
+        if (leaveInfo && leaveInfo.operators.includes(name)) {
+            return showNotification(`${name} está de ${leaveInfo.type.toLowerCase()} e não pode ser escalado.`);
+        }
+
+        calendarData[dateStr] = [...currentNames, name];
+        saveCalendarStore();
+        runAllChecksAndRenders();
+    }
+
+    function highlightOperatorDays(operatorName, isHighlighting) {
+        document.querySelectorAll('.day').forEach(day => {
+            const names = calendarData[day.dataset.date] || [];
+            if (names.includes(operatorName)) {
+                day.classList.toggle('highlight-op', isHighlighting);
+            }
+        });
+    }
+
+    document.getElementById('darkModeToggle').addEventListener('click', () => {
+        document.body.classList.toggle('dark-mode');
+        const isDark = document.body.classList.contains('dark-mode');
+        localStorage.setItem(STORAGE_THEME, isDark ? 'dark' : 'light');
+        document.getElementById('darkModeToggle').textContent = isDark ? '☀️' : '🌙';
+        runAllChecksAndRenders();
+    });
+
+    function openFiltersModal() { toggleModal('filtersModal', true); }
+    function applyFilters() {
+        currentFilters.operator = document.getElementById('filterOperator').value;
+        currentFilters.scope = document.getElementById('filterScope').value;
+        toggleModal('filtersModal', false);
+        renderCalendar();
+    }
+    function clearFilters() {
+        currentFilters = { operator: '', scope: 'all' };
+        document.getElementById('filterOperator').value = '';
+        document.getElementById('filterScope').value = 'all';
+        toggleModal('filtersModal', false);
+        renderCalendar();
+    }
+
+    function openLeaveModal() { renderLeaveList(); toggleModal('leaveModal', true); }
+    function addLeavePeriod() {
+        const operator = document.getElementById('leaveOperator').value;
+        const type = document.getElementById('leaveType').value;
+        const start = document.getElementById('leaveStart').value;
+        const end = document.getElementById('leaveEnd').value;
+
+        if (!operator || !start || !end) return showNotification('Preencha todos os campos.');
+        if (!leaveData[operator]) leaveData[operator] = [];
+        
+        leaveData[operator].push({ type, start, end, id: Date.now() });
+        saveLeaveData();
+        logAction(`${type} registradas para ${operator} de ${start} a ${end}.`);
+        renderLeaveList();
+        runAllChecksAndRenders();
+    }
+    function removeLeavePeriod(operator, id) {
+        leaveData[operator] = leaveData[operator].filter(l => l.id !== id);
+        saveLeaveData();
+        renderLeaveList();
+        runAllChecksAndRenders();
+    }
+    function renderLeaveList() {
+        const listEl = document.getElementById('leaveList');
+        listEl.innerHTML = '';
+        for (const op in leaveData) {
+            (leaveData[op] || []).forEach(leave => {
+                listEl.innerHTML += `<div>${op} - ${leave.type} (${leave.start} a ${leave.end}) <button onclick="removeLeavePeriod('${op}', ${leave.id})">X</button></div>`;
+            });
+        }
+    }
+    function getLeaveInfoForDate(dateStr) {
+        let onLeave = null;
+        for (const op in leaveData) {
+            const leavePeriod = (leaveData[op] || []).find(l => dateStr >= l.start && dateStr <= l.end);
+            if (leavePeriod) {
+                if (!onLeave) onLeave = { type: leavePeriod.type, operators: [] };
+                onLeave.operators.push(op);
+            }
+        }
+        return onLeave;
+    }
+
+    function checkConsecutiveDays() {
+        consecutiveDayWarnings = {};
+        const MAX_CONSECUTIVE = 6;
+        operators.forEach(op => {
+            let consecutiveCount = 0;
+            const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+            for (let i = 1; i <= daysInMonth + 1; i++) {
+                const date = new Date(currentYear, currentMonth, i);
+                const dateStr = date.toISOString().split('T')[0];
+                const isWorking = (calendarData[dateStr] || []).includes(op.name);
+
+                if (isWorking) {
+                    consecutiveCount++;
+                } else {
+                    if (consecutiveCount > MAX_CONSECUTIVE) {
+                        for (let j = 0; j < consecutiveCount; j++) {
+                            const warningDateStr = new Date(currentYear, currentMonth, i - 1 - j).toISOString().split('T')[0];
+                            if (!consecutiveDayWarnings[warningDateStr]) consecutiveDayWarnings[warningDateStr] = [];
+                            consecutiveDayWarnings[warningDateStr].push(op.name);
+                        }
+                    }
+                    consecutiveCount = 0;
+                }
+            }
+        });
+    }
+    
+    // RESTAURADO: Sistema de Troca
+    function openSwapDayModal() {
+        const ops = operators.map(op => `<option value="${op.name}">${op.name}</option>`).join('');
+        document.getElementById('swapDayOp1').innerHTML = '<option value="">Selecione...</option>' + ops;
+        document.getElementById('swapDayOp2').innerHTML = '<option value="">Selecione...</option>' + ops;
+        document.getElementById('swapDayDate1').innerHTML = '<option value="">Selecione um operador</option>';
+        document.getElementById('swapDayDate2').innerHTML = '<option value="">Selecione um operador</option>';
+        toggleModal('swapDayModal', true);
+    }
+    function updateSwapDayDates(opName, selectId) {
+        const select = document.getElementById(selectId);
+        if (!opName) {
+            select.innerHTML = '<option value="">Selecione um operador...</option>';
+            return;
+        }
+        const dates = [];
+        const monthData = Object.keys(calendarData).filter(dateStr => {
+            const date = new Date(dateStr + 'T00:00:00');
+            return date.getMonth() === currentMonth && date.getFullYear() === currentYear;
+        });
+        monthData.forEach(dateStr => {
+            if ((calendarData[dateStr] || []).includes(opName)) {
+                dates.push(dateStr);
+            }
+        });
+        select.innerHTML = dates.map(d => `<option value="${d}">${new Date(d + 'T00:00:00').toLocaleDateString('pt-BR')}</option>`).join('');
+    }
+    function handleDaySwap() {
+        const op1 = document.getElementById('swapDayOp1').value;
+        const date1 = document.getElementById('swapDayDate1').value;
+        const op2 = document.getElementById('swapDayOp2').value;
+        const date2 = document.getElementById('swapDayDate2').value;
+
+        if (!op1 || !date1 || !op2 || !date2) return showNotification('Preencha todos os campos para a troca.');
+        if (date1 === date2) return showNotification('As datas de troca devem ser diferentes.');
+
+        // Remove op1 de date1 e adiciona em date2
+        calendarData[date1] = (calendarData[date1] || []).filter(name => name !== op1);
+        calendarData[date2] = [...(calendarData[date2] || []), op1];
+
+        // Remove op2 de date2 e adiciona em date1
+        calendarData[date2] = (calendarData[date2] || []).filter(name => name !== op2);
+        calendarData[date1] = [...(calendarData[date1] || []), op2];
+        
+        logAction(`Troca de dias: '${op1}' (${new Date(date1+'T00:00:00').toLocaleDateString('pt-BR')}) <=> '${op2}' (${new Date(date2+'T00:00:00').toLocaleDateString('pt-BR')}).`);
+        saveCalendarStore();
+        runAllChecksAndRenders();
+        toggleModal('swapDayModal', false);
+        showNotification('Troca realizada com sucesso!');
+    }
+
+    /* ======================== INICIALIZAÇÃO E FUNÇÕES AUXILIARES ======================== */
+    function runAllChecksAndRenders() {
+        checkConsecutiveDays();
+        calculateMetrics();
+        renderOperators();
+        renderCalendar();
+        updateCharts();
+    }
+
+    function init() {
+        const storedOps = localStorage.getItem(STORAGE_OPERATORS);
+        if (storedOps) operators = JSON.parse(storedOps);
+        
+        const savedTheme = localStorage.getItem(STORAGE_THEME);
+        if (savedTheme === 'dark') {
+            document.body.classList.add('dark-mode');
+            document.getElementById('darkModeToggle').textContent = '☀️';
+        }
+        runAllChecksAndRenders();
+    }
+    
+    function calculateMetrics() {
+        operators.forEach(op => {
+            op.worked = 0; op.sabados = 0; op.domingos = 0;
+            for (const dateStr in calendarData) {
+                const date = new Date(dateStr + 'T00:00:00');
+                if (date.getMonth() === currentMonth && date.getFullYear() === currentYear && (calendarData[dateStr] || []).includes(op.name)) {
+                    op.worked++;
+                    const dayOfWeek = date.getDay();
+                    if (dayOfWeek === 6) op.sabados++;
+                    if (dayOfWeek === 0) op.domingos++;
+                }
+            }
+        });
+    }
+
+    function updateNameInAllData(oldName, newName) {
+        for (const date in calendarData) {
+            calendarData[date] = (calendarData[date] || []).map(name => name === oldName ? newName : name);
+        }
+        saveCalendarStore();
+        for (const key in scheduleHistory) {
+            for (const date in scheduleHistory[key]) {
+                scheduleHistory[key][date] = (scheduleHistory[key][date] || []).map(name => name === oldName ? newName : name);
+            }
+        }
+        localStorage.setItem(STORAGE_HISTORY, JSON.stringify(scheduleHistory));
+        if (leaveData[oldName]) {
+            leaveData[newName] = leaveData[oldName];
+            delete leaveData[oldName];
+            saveLeaveData();
+        }
+    }
+    
+    function syncAllOperatorCalendars() {
+        const mainData = JSON.parse(localStorage.getItem(STORAGE_MAIN) || '{}');
+        const opCalendars = {};
+        operators.forEach(op => { opCalendars[op.name] = {}; });
+        for (const date in mainData) {
+            (mainData[date] || []).forEach(name => {
+                if (opCalendars[name]) opCalendars[name][date] = [name];
+            });
+        }
+        for (const opName in opCalendars) {
+            localStorage.setItem(STORAGE_OP_PREFIX + opName, JSON.stringify(opCalendars[opName]));
+        }
+    }
+
+    function showNotification(message, duration = 3000) { const notif = document.getElementById('notif'); notif.textContent = message; notif.style.display = 'block'; setTimeout(() => { notif.style.display = 'none'; }, duration); }
+    function toggleModal(id, show, options = {}) {
+        const modal = document.getElementById(id);
+        modal.classList.toggle('show', show);
+        if (show) {
+            Object.keys(modal.dataset).forEach(key => delete modal.dataset[key]);
+            Object.assign(modal.dataset, options);
+        }
+    }
+    function updateDatalist() { document.getElementById('opDatalist').innerHTML = operators.map(op => `<option value="${op.name}">`).join(''); }
+    function prevMonth() { currentYear = currentMonth === 0 ? currentYear - 1 : currentYear; currentMonth = currentMonth === 0 ? 11 : currentMonth - 1; runAllChecksAndRenders(); }
+    function nextMonth() { currentYear = currentMonth === 11 ? currentYear + 1 : currentYear; currentMonth = currentMonth === 11 ? 0 : currentMonth + 1; runAllChecksAndRenders(); }
+    function clearDay() { renderPills([]); }
+    function exportPDF() { html2pdf(document.querySelector('.calendar-container')); }
+    
+    function openMonthReportModal() {
+        const body = document.getElementById('monthReportBody');
+        calculateMetrics();
+        let table = `<table style="width:100%; border-collapse: collapse;">
+            <thead><tr><th>Operador</th><th>Dias Trab.</th><th>Sábados</th><th>Domingos</th><th>Atestados</th><th>Folgas</th><th>Horário</th></tr></thead><tbody>`;
+        operators.forEach(op => {
+            table += `<tr>
+                <td style="border:1px solid #ddd; padding:8px;">${op.name}</td>
+                <td style="border:1px solid #ddd; padding:8px; text-align:center;">${op.worked}</td>
+                <td style="border:1px solid #ddd; padding:8px; text-align:center;">${op.sabados}</td>
+                <td style="border:1px solid #ddd; padding:8px; text-align:center;">${op.domingos}</td>
+                <td style="border:1px solid #ddd; padding:8px; text-align:center;">${op.atestados || 0}</td>
+                <td style="border:1px solid #ddd; padding:8px; text-align:center;">${op.folgas || 0}</td>
+                <td style="border:1px solid #ddd; padding:8px; text-align:center;">${op.horario || '-'}</td>
+            </tr>`;
+        });
+        table += '</tbody></table>';
+        body.innerHTML = table;
+        toggleModal('monthReportModal', true);
+    }
+
+    function showConfirmation(title, text, onConfirm) {
+        document.getElementById('confirmTitle').textContent = title;
+        document.getElementById('confirmText').textContent = text;
+        const confirmOk = document.getElementById('confirmOk');
+        const confirmCancel = document.getElementById('confirmCancel');
+        const newOk = confirmOk.cloneNode(true);
+        confirmOk.parentNode.replaceChild(newOk, confirmOk);
+        newOk.addEventListener('click', () => { onConfirm(); toggleModal('confirmModal', false); });
+        confirmCancel.onclick = () => toggleModal('confirmModal', false);
+        toggleModal('confirmModal', true);
+    }
+
+    function deleteOperatorWithConfirmation(name) {
+        showConfirmation('Excluir Operador', `Deseja excluir '${name}'? Todas as suas escalas e dados serão removidos.`, () => {
+            operators = operators.filter(op => op.name !== name);
+            updateNameInAllData(name, null);
+            delete leaveData[name];
+            saveOperators();
+            saveLeaveData();
+            logAction(`Operador '${name}' foi excluído.`);
+            runAllChecksAndRenders();
+            showNotification(`Operador '${name}' excluído.`);
+        });
+    }
+    
+    let barChart, pieChart;
+    function updateCharts() {
+        const isDark = document.body.classList.contains('dark-mode');
+        const textColor = isDark ? 'white' : 'black';
+        Chart.defaults.color = textColor;
+
+        const ctxBar = document.getElementById('barChart').getContext('2d');
+        const ctxPie = document.getElementById('pieChart').getContext('2d');
+        const labels = operators.map(op => op.name);
+        const data = operators.map(op => op.worked);
+
+        if (barChart) barChart.destroy();
+        barChart = new Chart(ctxBar, { type: 'bar', data: { labels, datasets: [{ label: 'Dias Trabalhados', data, backgroundColor: 'var(--bb-blue)' }] }, options: { responsive: true, plugins: { title: { display: true, text: 'Dias Trabalhados por Operador' } } } });
+
+        if (pieChart) pieChart.destroy();
+        pieChart = new Chart(ctxPie, { type: 'pie', data: { labels, datasets: [{ data, backgroundColor: ['#0033A0', '#FFEC00', '#0055b3', '#f2a600', '#3366cc'] }] }, options: { responsive: true, plugins: { title: { display: true, text: 'Distribuição de Trabalho' } } } });
+    }
+
+    function exportExcel() {
+        const data = [['Data', 'Operadores']];
+        const monthData = Object.keys(calendarData)
+            .filter(dateStr => {
+                const date = new Date(dateStr + 'T00:00:00');
+                return date.getMonth() === currentMonth && date.getFullYear() === currentYear;
+            })
+            .sort();
+        
+        monthData.forEach(dateStr => {
+            data.push([new Date(dateStr + 'T00:00:00').toLocaleDateString('pt-BR'), (calendarData[dateStr] || []).join(', ')]);
+        });
+
+        const ws = XLSX.utils.aoa_to_sheet(data);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Escala');
+        XLSX.writeFile(wb, `escala_${currentMonth + 1}_${currentYear}.xlsx`);
+    }
+
+    // Funções restantes (history, auto-schedule, etc.)
+    function openHistoryModal() {
+        const select = document.getElementById('historySelect');
+        select.innerHTML = '<option value="">Selecione um snapshot...</option>';
+        Object.keys(scheduleHistory).sort().reverse().forEach(key => {
+            const [year, month] = key.split('-');
+            const label = new Date(year, month - 1).toLocaleString('pt-BR', { month: 'long', year: 'numeric' });
+            select.innerHTML += `<option value="${key}">${label}</option>`;
+        });
+        document.getElementById('historyPreview').innerHTML = '';
+        toggleModal('historyModal', true);
+    }
+    function saveSnapshot() {
+        const key = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}`;
+        scheduleHistory[key] = JSON.parse(JSON.stringify(calendarData));
+        localStorage.setItem(STORAGE_HISTORY, JSON.stringify(scheduleHistory));
+        logAction(`Snapshot da escala de ${new Date(currentYear, currentMonth).toLocaleString('pt-BR', { month: 'long' })}/${currentYear} foi salvo.`);
+        showNotification('Escala atual salva no histórico!');
+        openHistoryModal();
+    }
+    function loadHistoryPreview(key) {
+        const previewEl = document.getElementById('historyPreview');
+        if (!key) { previewEl.innerHTML = ''; return; }
+        const data = scheduleHistory[key];
+        let html = '<ul style="list-style:none; padding:0;">';
+        Object.keys(data).sort().forEach(dateStr => {
+            const names = (data[dateStr] || []).join(', ');
+            if (names) html += `<li><strong>${new Date(dateStr + 'T00:00:00').toLocaleDateString('pt-BR')}:</strong> ${names}</li>`;
+        });
+        html += '</ul>';
+        previewEl.innerHTML = html;
+    }
+    function exportHistoryExcel() {
+        const key = document.getElementById('historySelect').value;
+        if (!key) return showNotification('Selecione um snapshot para exportar.');
+        const dataToExport = scheduleHistory[key];
+        const excelData = [['Data', 'Operadores']];
+        Object.keys(dataToExport).sort().forEach(dateStr => {
+            excelData.push([new Date(dateStr + 'T00:00:00').toLocaleDateString('pt-BR'), (dataToExport[dateStr] || []).join(', ')]);
+        });
+        const ws = XLSX.utils.aoa_to_sheet(excelData);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Historico');
+        XLSX.writeFile(wb, `historico_${key}.xlsx`);
+    }
+    function openAutoSchedule() { toggleModal('autoModal', true); }
+    function buildAutoPreview() {
+        const includeWeekends = document.getElementById('autoWeekend').value === 'all';
+        const opsInput = document.getElementById('autoOps').value.trim();
+        const opsToInclude = opsInput ? opsInput.split(',').map(n => n.trim()) : operators.map(op => op.name);
+        if (opsToInclude.length === 0) return showNotification('Nenhum operador para escalar.');
+        autoSchedulePreview = {};
+        let opIndex = 0;
+        const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+        for (let i = 1; i <= daysInMonth; i++) {
+            const date = new Date(currentYear, currentMonth, i);
+            const dayOfWeek = date.getDay();
+            if (!includeWeekends && (dayOfWeek === 0 || dayOfWeek === 6)) continue;
+            const dateStr = date.toISOString().split('T')[0];
+            autoSchedulePreview[dateStr] = [opsToInclude[opIndex]];
+            opIndex = (opIndex + 1) % opsToInclude.length;
+        }
+        loadHistoryPreview({ temp: autoSchedulePreview }); // Reusing function
+    }
+    function applyAutoSchedule() {
+        if (Object.keys(autoSchedulePreview).length === 0) return showNotification('Gere uma prévia primeiro.');
+        calendarData = { ...calendarData, ...autoSchedulePreview };
+        saveCalendarStore();
+        logAction('Escala automática aplicada.');
+        runAllChecksAndRenders();
+        toggleModal('autoModal', false);
+        showNotification('Escala automática aplicada com sucesso!');
+    }
+    function applyAutoScheduleWithConfirmation() { showConfirmation('Aplicar Escala', 'Isso irá sobrescrever os dias preenchidos pela prévia. Deseja continuar?', applyAutoSchedule); }
+    function openActionsModal() {
+        const body = document.getElementById('actionsLogBody');
+        body.innerHTML = actionsLog.length === 0 ? '<p style="text-align:center;color:#666;">Nenhuma ação registrada.</p>' : actionsLog.map(entry => `<div class="action-log-entry">${entry.description}<span class="timestamp">${new Date(entry.timestamp).toLocaleString('pt-BR')}</span></div>`).join('');
+        toggleModal('actionsModal', true);
+    }
+    function clearActionsLogWithConfirmation() { showConfirmation('Limpar Histórico', 'Tem certeza que deseja limpar todo o histórico de ações?', () => { actionsLog = []; localStorage.setItem(STORAGE_ACTIONS, JSON.stringify(actionsLog)); openActionsModal(); showNotification('Histórico de ações limpo.'); }); }
+
+    window.onload = init;
+</script>
+
+</body>
+</html>
